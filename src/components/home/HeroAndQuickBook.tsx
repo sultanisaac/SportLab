@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Calendar, Clock, Sparkles, Timer } from "lucide-react";
@@ -8,6 +8,62 @@ import { useLanguage } from "@/lib/i18n/context";
 import { SPORT_LIST, SPORT_META } from "@/lib/sports";
 import { SiteConfig, SportId } from "@/lib/types";
 import { getJakartaDateStr } from "@/lib/time";
+
+interface NetworkInformationLike extends EventTarget {
+  saveData?: boolean;
+  effectiveType?: "slow-2g" | "2g" | "3g" | "4g";
+  downlink?: number;
+  rtt?: number;
+}
+
+const HERO_MEDIA: Record<SportId, { image: string; video: string }> = {
+  padel: {
+    image: "/Homepage/sport-padel.jpg",
+    video: "/Homepage/Padel_player_executing_overhead_hero_section.mp4",
+  },
+  tennis: {
+    image: "/Homepage/sport-tennis.jpg",
+    video: "/Homepage/Tennis_player_serving_hero_section.mp4",
+  },
+  basketball: {
+    image: "/Homepage/sport-basketball.jpg",
+    video: "/Homepage/Basketball_player_makes_layup_hero_section.mp4",
+  },
+  football: {
+    image: "/Homepage/sport-football.jpg",
+    video: "/Homepage/Soccer_player_dribbling_hero_section.mp4",
+  },
+};
+
+function evaluateConnectionQuality(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    return false;
+  }
+  const nav = navigator as Navigator & {
+    connection?: NetworkInformationLike;
+    mozConnection?: NetworkInformationLike;
+    webkitConnection?: NetworkInformationLike;
+  };
+  const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+  if (!conn) return true;
+  if (conn.saveData) return false;
+  if (
+    conn.effectiveType &&
+    (conn.effectiveType === "slow-2g" ||
+      conn.effectiveType === "2g" ||
+      conn.effectiveType === "3g")
+  ) {
+    return false;
+  }
+  if (typeof conn.downlink === "number" && conn.downlink > 0 && conn.downlink < 1.0) {
+    return false;
+  }
+  if (typeof conn.rtt === "number" && conn.rtt > 600) {
+    return false;
+  }
+  return true;
+}
 
 export function HeroAndQuickBook({ config }: { config: SiteConfig }) {
   const router = useRouter();
@@ -17,6 +73,44 @@ export function HeroAndQuickBook({ config }: { config: SiteConfig }) {
   const [date, setDate] = useState<string>(() => getJakartaDateStr(1));
   const [time, setTime] = useState<string>("19:00");
   const [duration, setDuration] = useState<number>(90);
+
+  const [goodConnection, setGoodConnection] = useState<boolean>(false);
+  const [videoReady, setVideoReady] = useState<boolean>(false);
+  const [videoFailed, setVideoFailed] = useState<boolean>(false);
+
+  // Detect connection quality on mount and adapt live if network changes
+  useEffect(() => {
+    const update = () => setGoodConnection(evaluateConnectionQuality());
+    update();
+
+    const nav = navigator as Navigator & {
+      connection?: NetworkInformationLike;
+      mozConnection?: NetworkInformationLike;
+      webkitConnection?: NetworkInformationLike;
+    };
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+    conn?.addEventListener?.("change", update);
+    return () => {
+      conn?.removeEventListener?.("change", update);
+    };
+  }, []);
+
+  // Reset video load state on sport switch + 4s slow-buffer timeout safeguard
+  useEffect(() => {
+    setVideoReady(false);
+    setVideoFailed(false);
+  }, [sport, goodConnection]);
+
+  useEffect(() => {
+    if (!goodConnection || videoReady || videoFailed) return;
+    const timeout = window.setTimeout(() => {
+      setVideoFailed(true);
+    }, 4000);
+    return () => window.clearTimeout(timeout);
+  }, [goodConnection, videoReady, videoFailed, sport]);
+
+  const activeMedia = HERO_MEDIA[sport];
+  const activeSportMeta = SPORT_META[sport];
 
   const timeOptions = [
     "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
@@ -165,15 +259,50 @@ export function HeroAndQuickBook({ config }: { config: SiteConfig }) {
               </form>
             </div>
 
-            {/* Hero Photo */}
+            {/* Dynamic Adaptive Hero Media (Video on good connection, Image fallback on slow connection) */}
             <div className="lg:col-span-5 min-w-0">
-              <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#141414]">
+              <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#141414] aspect-[16/10] lg:aspect-[4/4.3]">
+                {/* Always-ready crisp still image layer underneath (zero black flash) */}
                 <img
-                  src="/images/hero-padel-night.jpg"
-                  alt="SportLab Panoramic Glass Padel Court at Night"
-                  className="w-full aspect-[16/10] lg:aspect-[4/4.3] object-cover"
+                  key={activeMedia.image}
+                  src={activeMedia.image}
+                  alt={`SportLab ${bi(activeSportMeta.name)}`}
+                  className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/85 via-transparent to-transparent" />
+
+                {/* Adaptive looping video layer on good connection */}
+                {goodConnection && !videoFailed && (
+                  <video
+                    key={activeMedia.video}
+                    src={activeMedia.video}
+                    poster={activeMedia.image}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onCanPlay={() => setVideoReady(true)}
+                    onPlaying={() => setVideoReady(true)}
+                    onError={() => setVideoFailed(true)}
+                    className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+                      videoReady ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                )}
+
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0B0B]/85 via-transparent to-transparent" />
+
+                {/* Active Sport Tag Pill */}
+                <span
+                  className="absolute top-4 left-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow-lg"
+                  style={{
+                    backgroundColor: activeSportMeta.color,
+                    color: activeSportMeta.textOnColor,
+                  }}
+                >
+                  {bi(activeSportMeta.name)}
+                </span>
+
                 <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 bg-[#141414]/90 backdrop-blur-md border border-white/10 rounded-2xl p-3">
                   <div className="min-w-0">
                     <p className="text-[11px] uppercase tracking-wider text-[#DEE355] font-bold">
@@ -237,4 +366,3 @@ export function HeroAndQuickBook({ config }: { config: SiteConfig }) {
     </>
   );
 }
-

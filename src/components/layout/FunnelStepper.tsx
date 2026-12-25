@@ -5,19 +5,18 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/context";
 
-export function FunnelStepper({ activeStep }: { activeStep: 1 | 2 | 3 | 4 }) {
+export function FunnelStepper({ activeStep }: { activeStep: 1 | 2 | 3 }) {
   const { t } = useLanguage();
   const steps = [
     { num: 1, label: t("funnel.step1"), href: "/pricing" },
     { num: 2, label: t("funnel.step2"), href: "/book" },
     { num: 3, label: t("funnel.step3"), href: "/checkout" },
-    { num: 4, label: t("funnel.step4"), href: "/player" },
   ] as const;
 
   return (
     <div className="w-full bg-[#141414] border-b border-white/[0.08] no-print">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3">
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {steps.map((s) => {
             const isActive = s.num === activeStep;
             const isDone = s.num < activeStep;
@@ -43,4 +42,3 @@ export function FunnelStepper({ activeStep }: { activeStep: 1 | 2 | 3 | 4 }) {
     </div>
   );
 }
-

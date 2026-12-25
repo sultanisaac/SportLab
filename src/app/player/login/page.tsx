@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Sparkles, UserCheck } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/context";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { FunnelStepper } from "@/components/layout/FunnelStepper";
 import { LangToggle } from "@/components/layout/LangToggle";
 
 function PlayerLoginInner() {
@@ -76,8 +75,7 @@ function PlayerLoginInner() {
 
   return (
     <div className="w-full min-w-0">
-      <FunnelStepper activeStep={4} />
-      <div className="hero-plum-glow py-10 sm:py-14 px-4 sm:px-6">
+      <div className="hero-plum-glow py-10 sm:py-14 px-4 sm:px-6 min-h-[82vh] flex items-center justify-center">
         <div className="mx-auto max-w-md surface-card p-6 sm:p-8 space-y-6">
           <div className="flex items-start justify-between gap-2">
             <div>

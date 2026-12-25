@@ -486,7 +486,7 @@ export function CheckoutClient({
                 {t("checkout.viewReceipt")}
               </button>
               <Link
-                href="/player"
+                href="/player/bookings"
                 className="btn-primary px-4 inline-flex items-center justify-center text-xs"
               >
                 {t("checkout.goToBookings")} →

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "./redis";
 import { Player, SessionData, UserRole } from "./types";
 
@@ -34,11 +34,26 @@ export async function createSession(player: Player): Promise<string> {
   return token;
 }
 
+async function isSecureRequest(): Promise<boolean> {
+  if (process.env.VERCEL === "1") return true;
+  try {
+    const h = await headers();
+    const proto = h.get("x-forwarded-proto");
+    if (proto === "https") return true;
+    const host = h.get("host") || "";
+    if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) return false;
+  } catch {
+    // Fallback
+  }
+  return process.env.NODE_ENV === "production";
+}
+
 export async function setSessionCookie(token: string): Promise<void> {
   const cookieStore = await cookies();
+  const secure = await isSecureRequest();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
@@ -47,13 +62,14 @@ export async function setSessionCookie(token: string): Promise<void> {
 
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
+  const secure = await isSecureRequest();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
     await db.del(`sportlab:session:${token}`);
   }
   cookieStore.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

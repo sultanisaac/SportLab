@@ -23,7 +23,7 @@ export function MobileDrawer({
   const isStaff = user?.role === "admin" || user?.role === "staff";
 
   return (
-    <div className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/70 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 xl:hidden flex justify-end bg-black/70 backdrop-blur-sm">
       <div className="w-[86vw] max-w-sm h-full bg-[#141414] border-l border-white/10 flex flex-col overflow-y-auto">
         <div className="flex items-center justify-between px-5 h-[64px] border-b border-white/10 shrink-0">
           <BrandMark compact />

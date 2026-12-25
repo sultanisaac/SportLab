@@ -33,19 +33,19 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-40 w-full bg-[#141414]/85 backdrop-blur-md border-b border-white/[0.08] no-print">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 h-[64px] lg:h-[72px] flex items-center justify-between gap-3">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 h-[64px] xl:h-[72px] flex items-center justify-between gap-6">
           {/* Left: Logo */}
           <Link href="/" className="shrink-0 flex items-center">
-            <span className="lg:hidden">
+            <span className="xl:hidden">
               <BrandMark compact />
             </span>
-            <span className="hidden lg:inline-flex">
+            <span className="hidden xl:inline-flex">
               <BrandMark />
             </span>
           </Link>
 
-          {/* Center: Desktop Nav */}
-          <nav className="hidden lg:flex items-center gap-5 xl:gap-6 min-w-0">
+          {/* Center: Desktop Nav (1280px+, strictly single-line, zero overlap) */}
+          <nav className="hidden xl:flex items-center gap-6 2xl:gap-7 min-w-0">
             <div
               className="relative"
               onMouseEnter={() => setSportsOpen(true)}
@@ -54,14 +54,14 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => setSportsOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 text-[14px] font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1 text-[14px] font-semibold pb-1 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                   pathname.startsWith("/sports")
                     ? "text-white border-[#ED187A]"
                     : "text-[#E5E7EB] border-transparent hover:text-white hover:border-white/40"
                 }`}
               >
-                {t("nav.sports")}
-                <ChevronDown className="w-4 h-4" />
+                <span>{t("nav.sports")}</span>
+                <ChevronDown className="w-4 h-4 shrink-0" />
               </button>
               {sportsOpen && (
                 <div className="absolute left-0 top-full pt-2 w-60 z-50">
@@ -98,9 +98,6 @@ export function Navbar() {
             <Link href="/pricing" className={navLinkClass("/pricing")}>
               {t("nav.pricing")}
             </Link>
-            <Link href="/book" className={navLinkClass("/book")}>
-              {t("nav.book")}
-            </Link>
             <Link href="/coaches" className={navLinkClass("/coaches")}>
               {t("nav.coaches")}
             </Link>
@@ -115,27 +112,28 @@ export function Navbar() {
             </Link>
           </nav>
 
-          {/* Right Desktop Actions */}
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          {/* Right Desktop Actions (clearly separated from nav links) */}
+          <div className="hidden xl:flex items-center gap-3 shrink-0 pl-4 border-l border-white/10">
             <LangToggle />
             {user ? (
               <Link
                 href={isStaff ? "/admin" : "/player"}
-                className="inline-flex items-center gap-2 rounded-full bg-[#1B1B1B] border border-white/15 px-3.5 min-h-[44px] text-xs font-semibold text-white hover:bg-[#272727] transition-colors"
+                title={isStaff ? t("nav.adminConsole") : `${user.name} · ${t("nav.wallet")}`}
+                className="inline-flex items-center gap-2 rounded-full bg-[#1B1B1B] border border-white/15 px-3.5 min-h-[44px] text-xs font-semibold text-white hover:bg-[#272727] transition-colors whitespace-nowrap"
               >
                 {isStaff ? (
                   <>
-                    <ShieldCheck className="w-4 h-4 text-[#DEE355]" />
+                    <ShieldCheck className="w-4 h-4 text-[#DEE355] shrink-0" />
                     <span>{t("nav.adminConsole")}</span>
                   </>
                 ) : (
                   <>
-                    <span className="w-6 h-6 rounded-full bg-[#ED187A] flex items-center justify-center text-[11px] font-bold">
+                    <span className="w-6 h-6 rounded-full bg-[#ED187A] flex items-center justify-center text-[11px] font-bold shrink-0">
                       {user.name.slice(0, 1).toUpperCase()}
                     </span>
-                    <span className="inline-flex items-center gap-1 tabular-nums text-[#DEE355]">
-                      <Wallet className="w-3.5 h-3.5" />
-                      {formatIDR(walletBalance)} · {t("nav.wallet")}
+                    <span className="inline-flex items-center gap-1.5 tabular-nums text-[#DEE355]">
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      {formatIDR(walletBalance)}
                     </span>
                   </>
                 )}
@@ -143,21 +141,21 @@ export function Navbar() {
             ) : (
               <Link
                 href="/player/login"
-                className="btn-outline-light inline-flex items-center justify-center px-4 text-[13px]"
+                className="btn-outline-light inline-flex items-center justify-center px-4 text-[13px] whitespace-nowrap"
               >
                 {t("nav.playerLogin")}
               </Link>
             )}
             <Link
               href="/book"
-              className="btn-primary inline-flex items-center justify-center px-5 text-[13px]"
+              className="btn-primary inline-flex items-center justify-center px-5 text-[13px] whitespace-nowrap"
             >
               {t("nav.book")}
             </Link>
           </div>
 
-          {/* Mobile Header: ONLY 3 elements total (Logo + Compact ID|EN + Hamburger) */}
-          <div className="flex lg:hidden items-center gap-2">
+          {/* Compact / Mobile Header (< 1280px): 3 elements total (Logo + Compact ID|EN + Hamburger) */}
+          <div className="flex xl:hidden items-center gap-2">
             <LangToggle compact />
             <button
               type="button"
@@ -175,4 +173,3 @@ export function Navbar() {
     </>
   );
 }
-
