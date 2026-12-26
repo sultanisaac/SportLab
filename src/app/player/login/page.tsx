@@ -177,6 +177,18 @@ function PlayerLoginInner() {
             </button>
           </form>
 
+          <p className="text-[11px] text-center text-[#9CA3AF] leading-relaxed">
+            {lang === "id" ? "Dengan melanjutkan, Anda menyetujui " : "By continuing, you agree to our "}
+            <Link href="/terms" className="text-[#DEE355] hover:underline">
+              {t("legal.termsTitle")}
+            </Link>
+            {lang === "id" ? " & " : " & "}
+            <Link href="/privacy" className="text-[#DEE355] hover:underline">
+              {t("legal.privacyTitle")}
+            </Link>
+            .
+          </p>
+
           {/* Visible Test Accounts Box */}
           <div className="rounded-2xl bg-[#1B1B1B] border border-[#DEE355]/30 p-4 space-y-2.5">
             <p className="text-xs font-bold text-[#DEE355] flex items-center gap-1.5">

@@ -278,6 +278,13 @@ export const enDict = {
     seedReset: "Reset & Re Seed Demo Data",
     staffRestricted: "Admin role required for Pricing, CMS, and Demo Seed Reset.",
   },
+  legal: {
+    badge: "SportLab Legal",
+    privacyTitle: "Privacy Policy",
+    privacySub: "How SportLab Arena collects, secures, and respects your personal data under Indonesian UU PDP.",
+    termsTitle: "Terms & Conditions",
+    termsSub: "Court reservations, IDR QRIS payments, cancellation and outdoor rain policies, and club house rules.",
+  },
   common: {
     loading: "Loading...",
     save: "Save Changes",

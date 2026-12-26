@@ -1006,7 +1006,26 @@ export function CheckoutClient({
                     onChange={(e) => setPolicyAgreed(e.target.checked)}
                     className="w-4 h-4 mt-0.5 accent-[#ED187A]"
                   />
-                  <span>{t("checkout.policyAgree")}</span>
+                  <span>
+                    {t("checkout.policyAgree")}{" "}
+                    <Link
+                      href="/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#DEE355] underline hover:text-white"
+                    >
+                      {t("legal.termsTitle")}
+                    </Link>{" "}
+                    ·{" "}
+                    <Link
+                      href="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#DEE355] underline hover:text-white"
+                    >
+                      {t("legal.privacyTitle")}
+                    </Link>
+                  </span>
                 </label>
               </div>
             </div>

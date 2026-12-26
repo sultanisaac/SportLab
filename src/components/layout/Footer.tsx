@@ -82,6 +82,16 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/privacy" className="hover:text-white transition-colors">
+                  {t("legal.privacyTitle")}
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" className="hover:text-white transition-colors">
+                  {t("legal.termsTitle")}
+                </Link>
+              </li>
+              <li>
                 <Link href="/player/login" className="hover:text-white transition-colors">
                   {t("nav.playerLogin")}
                 </Link>
@@ -125,7 +135,17 @@ export function Footer() {
 
         <div className="mt-10 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#9CA3AF]">
           <p>© 2026 SportLab Arena Jakarta. All rights reserved.</p>
-          <p>100% IDR · Powered by Next.js, Upstash Redis &amp; Xendit QRIS</p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              {t("legal.privacyTitle")}
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/terms" className="hover:text-white transition-colors">
+              {t("legal.termsTitle")}
+            </Link>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline">100% IDR · Xendit QRIS</span>
+          </div>
         </div>
       </div>
     </footer>

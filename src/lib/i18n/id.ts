@@ -280,6 +280,13 @@ export const idDict: Dictionary = {
     seedReset: "Reset & Isi Ulang Data Demo",
     staffRestricted: "Peran admin diperlukan untuk mengakses Harga, CMS, dan Reset Demo.",
   },
+  legal: {
+    badge: "Legal SportLab",
+    privacyTitle: "Kebijakan Privasi",
+    privacySub: "Bagaimana SportLab Arena mengumpulkan, melindungi, dan menghormati data pribadi Anda sesuai UU PDP Indonesia.",
+    termsTitle: "Syarat & Ketentuan",
+    termsSub: "Aturan reservasi lapangan, pembayaran QRIS IDR, kebijakan pembatalan dan hujan, serta tata tertib arena.",
+  },
   common: {
     loading: "Memuat...",
     save: "Simpan Perubahan",
