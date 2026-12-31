@@ -141,7 +141,7 @@ Copy `.env.example` to `.env.local` for local production testing, or configure t
 1. Push the repository to GitHub and import it into **Vercel** (Next.js framework is detected automatically).
 2. Attach **Upstash Redis** via **Vercel Storage > Marketplace > Upstash Redis** to automatically populate the Redis environment variables.
 3. Add your Xendit variables when ready to move beyond Sandbox Mode.
-4. **Cron Note:** `vercel.json` schedules `/api/cron/maintenance` every 15 minutes (`*/15 * * * *`), which requires Vercel **Pro**. If deploying on Vercel **Hobby**, update the schedule in `vercel.json` to daily (e.g. `0 0 * * *`) or remove the `crons` entry.
+4. **Cron Note:** Vercel Hobby only allows daily crons, so `/api/cron/maintenance` is triggered every 15 minutes via the included GitHub Actions workflow (`.github/workflows/cron-maintenance.yml`) instead of `vercel.json`. After deploying, add `APP_URL` and `CRON_SECRET` in your GitHub repo's **Settings > Secrets and variables > Actions** (and set the same `CRON_SECRET` in Vercel). You can also use a free external scheduler like `cron-job.org` to call `GET https://<your-domain>/api/cron/maintenance` with `Authorization: Bearer <CRON_SECRET>`.
 
 ### Xendit QRIS Dashboard Setup
 1. Sign in to the **Xendit Dashboard** and enable **QRIS** (and **Invoices** for orders exceeding `Rp 10.000.000`).
