@@ -1,4 +1,4 @@
-import { db } from "./redis";
+import { BatchOp, db } from "./redis";
 import { hashPassword } from "./auth";
 import { buildLockKeysForSelection } from "./availability";
 import { calcEndTime, getJakartaDateStr } from "./time";
@@ -990,21 +990,32 @@ export function buildDefaultSiteConfig(): SiteConfig {
 }
 
 let seedPromise: Promise<void> | null = null;
+let seededVerified = false;
 
 export async function ensureSeeded(): Promise<void> {
+  if (seededVerified) return;
   const already = await db.get<string>("sportlab:seeded");
-  if (already === SEED_VERSION) return;
+  if (already === SEED_VERSION) {
+    seededVerified = true;
+    return;
+  }
   if (!seedPromise) {
-    seedPromise = runSeed().finally(() => {
-      seedPromise = null;
-    });
+    seedPromise = runSeed()
+      .then(() => {
+        seededVerified = true;
+      })
+      .finally(() => {
+        seedPromise = null;
+      });
   }
   await seedPromise;
 }
 
 export async function resetAndSeed(): Promise<void> {
+  seededVerified = false;
   await db.flushSportlabKeys();
   await runSeed();
+  seededVerified = true;
 }
 
 async function runSeed(): Promise<void> {
@@ -1015,16 +1026,31 @@ async function runSeed(): Promise<void> {
   const promos = buildDefaultPromos();
   const siteConfig = buildDefaultSiteConfig();
 
-  await Promise.all([
-    db.set("sportlab:courts", courts),
-    db.set("sportlab:pricing", pricing),
-    db.set("sportlab:holidays", holidays),
-    db.set("sportlab:coaches", coaches),
-    db.set("sportlab:site_config", siteConfig),
-    db.set("sportlab:promos", promos.map((p) => p.code)),
-    ...promos.map((p) => db.set(`sportlab:promo:${p.code}`, p)),
-    ...coaches.map((c) => db.set(`sportlab:coach:${c.id}`, c)),
-  ]);
+  const ops: BatchOp[] = [];
+  const claimedSlots = new Set<string>();
+
+  function claimSlots(keys: string[], value: string): boolean {
+    const uniqueKeys = Array.from(new Set(keys));
+    for (const k of uniqueKeys) {
+      if (claimedSlots.has(k)) return false;
+    }
+    for (const k of uniqueKeys) {
+      claimedSlots.add(k);
+      ops.push({ op: "set", key: k, value });
+    }
+    return true;
+  }
+
+  ops.push(
+    { op: "set", key: "sportlab:courts", value: courts },
+    { op: "set", key: "sportlab:pricing", value: pricing },
+    { op: "set", key: "sportlab:holidays", value: holidays },
+    { op: "set", key: "sportlab:coaches", value: coaches },
+    { op: "set", key: "sportlab:site_config", value: siteConfig },
+    { op: "set", key: "sportlab:promos", value: promos.map((p) => p.code) },
+    ...promos.map((p): BatchOp => ({ op: "set", key: `sportlab:promo:${p.code}`, value: p })),
+    ...coaches.map((c): BatchOp => ({ op: "set", key: `sportlab:coach:${c.id}`, value: c }))
+  );
 
   const now = Date.now();
   const dayMs = 24 * 60 * 60 * 1000;
@@ -1140,13 +1166,13 @@ async function runSeed(): Promise<void> {
   };
 
   const users = [rizky, dinda, adminUser, deskUser, squadPlayer];
-  await db.sadd("sportlab:players", ...users.map((u) => u.id));
-  await Promise.all(
-    users.flatMap((u) => [
-      db.set(`sportlab:player:${u.id}`, u),
-      db.set(`sportlab:player:email:${u.email.toLowerCase()}`, u.id),
-    ])
-  );
+  ops.push({ op: "sadd", key: "sportlab:players", members: users.map((u) => u.id) });
+  for (const u of users) {
+    ops.push(
+      { op: "set", key: `sportlab:player:${u.id}`, value: u },
+      { op: "set", key: `sportlab:player:email:${u.email.toLowerCase()}`, value: u.id }
+    );
+  }
 
   // Seed Rizky Wallet (Rp 350.000 including 2 free Off Peak hours credit)
   const rizkyWallet: WalletEntry[] = [
@@ -1163,7 +1189,7 @@ async function runSeed(): Promise<void> {
     },
   ];
   for (const w of rizkyWallet) {
-    await db.rpush(`sportlab:player:${rizky.id}:wallet`, w);
+    ops.push({ op: "rpush", key: `sportlab:player:${rizky.id}:wallet`, value: w });
   }
 
   // Seed Dinda Wallet (Rp 175.000 total, with Rp 100.000 expiring in 4 days!)
@@ -1192,7 +1218,7 @@ async function runSeed(): Promise<void> {
     },
   ];
   for (const w of dindaWallet) {
-    await db.rpush(`sportlab:player:${dinda.id}:wallet`, w);
+    ops.push({ op: "rpush", key: `sportlab:player:${dinda.id}:wallet`, value: w });
   }
 
   // Helper to create seeded bookings & payments cleanly
@@ -1200,7 +1226,7 @@ async function runSeed(): Promise<void> {
   const allPaymentIds: string[] = [];
   let invCounter = 1;
 
-  async function seedBooking(params: {
+  function seedBooking(params: {
     id: string;
     code: string;
     player: Player;
@@ -1280,16 +1306,19 @@ async function runSeed(): Promise<void> {
     };
 
     allPaymentIds.push(payId);
-    await db.set(`sportlab:booking:${booking.id}`, booking);
-    await db.set(`sportlab:booking:code:${booking.bookingCode}`, booking.id);
-    await db.zadd(
-      `sportlab:bookings:${booking.date}`,
-      parseInt(booking.startTime.replace(":", ""), 10),
-      booking.id
+    ops.push(
+      { op: "set", key: `sportlab:booking:${booking.id}`, value: booking },
+      { op: "set", key: `sportlab:booking:code:${booking.bookingCode}`, value: booking.id },
+      {
+        op: "zadd",
+        key: `sportlab:bookings:${booking.date}`,
+        score: parseInt(booking.startTime.replace(":", ""), 10),
+        member: booking.id,
+      },
+      { op: "lpush", key: `sportlab:player:${params.player.id}:bookings`, value: booking.id },
+      { op: "set", key: `sportlab:payment:${payment.id}`, value: payment },
+      { op: "lpush", key: `sportlab:player:${params.player.id}:payments`, value: payment.id }
     );
-    await db.lpush(`sportlab:player:${params.player.id}:bookings`, booking.id);
-    await db.set(`sportlab:payment:${payment.id}`, payment);
-    await db.lpush(`sportlab:player:${params.player.id}:payments`, payment.id);
 
     if (params.lockSlot) {
       const keys = buildLockKeysForSelection(
@@ -1299,7 +1328,7 @@ async function runSeed(): Promise<void> {
         booking.durationMinutes,
         booking.coachId
       );
-      await db.acquireSlotsLock(keys, `booking:${booking.id}`);
+      claimSlots(keys, `booking:${booking.id}`);
     }
   }
 
@@ -1322,7 +1351,7 @@ async function runSeed(): Promise<void> {
 
   // Rizky's 3 upcoming bookings:
   // 1) Padel 3 tomorrow 19:00 to 20:30 with Coach Arga
-  await seedBooking({
+  seedBooking({
     id: "bkg_rizky_up1",
     code: "SL-PDL-7K2Q",
     player: rizky,
@@ -1339,7 +1368,7 @@ async function runSeed(): Promise<void> {
     createdDaysAgo: 1,
   });
   // 2) Futsal F2 Saturday 20:00 to 22:00
-  await seedBooking({
+  seedBooking({
     id: "bkg_rizky_up2",
     code: "SL-FTB-4M9P",
     player: rizky,
@@ -1354,7 +1383,7 @@ async function runSeed(): Promise<void> {
     createdDaysAgo: 2,
   });
   // 3) Basketball Half A Sunday 08:00
-  await seedBooking({
+  seedBooking({
     id: "bkg_rizky_up3",
     code: "SL-BSK-8N3R",
     player: rizky,
@@ -1397,7 +1426,7 @@ async function runSeed(): Promise<void> {
 
   for (let i = 0; i < pastSpecs.length; i++) {
     const ps = pastSpecs[i];
-    await seedBooking({
+    seedBooking({
       id: `bkg_rizky_past_${i + 1}`,
       code: `SL-PST-${String(1010 + i * 73).slice(0, 4)}`,
       player: rizky,
@@ -1419,20 +1448,24 @@ async function runSeed(): Promise<void> {
   }
 
   // Rizky Waitlist entry (for fully booked Padel 1 tomorrow at 19:00)
-  await db.rpush(`sportlab:waitlist:padel_p1:${tomorrow}:1900`, {
-    id: "wl_rizky_1",
-    playerId: rizky.id,
-    playerName: rizky.name,
-    playerPhone: rizky.phone,
-    courtId: "padel_p1",
-    sport: "padel",
-    date: tomorrow,
-    startTime: "19:00",
-    createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+  ops.push({
+    op: "rpush",
+    key: `sportlab:waitlist:padel_p1:${tomorrow}:1900`,
+    value: {
+      id: "wl_rizky_1",
+      playerId: rizky.id,
+      playerName: rizky.name,
+      playerPhone: rizky.phone,
+      courtId: "padel_p1",
+      sport: "padel",
+      date: tomorrow,
+      startTime: "19:00",
+      createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+    },
   });
 
   // Dinda's upcoming Tennis T1 booking + 1 cancelled booking refunded to wallet
-  await seedBooking({
+  seedBooking({
     id: "bkg_dinda_up1",
     code: "SL-TNS-6D4W",
     player: dinda,
@@ -1449,7 +1482,7 @@ async function runSeed(): Promise<void> {
     createdDaysAgo: 1,
   });
 
-  await seedBooking({
+  seedBooking({
     id: "bkg_dinda_can1",
     code: "SL-TNS-2C8H",
     player: dinda,
@@ -1490,14 +1523,14 @@ async function runSeed(): Promise<void> {
       createdAt: new Date(now - dayMs).toISOString(),
     },
   ];
-  await db.set("sportlab:blocks", blocks);
+  ops.push({ op: "set", key: "sportlab:blocks", value: blocks });
   for (const b of blocks) {
     const court = courtMap.get(b.courtId)!;
     const [sh, sm] = b.startTime.split(":").map(Number);
     const [eh, em] = b.endTime.split(":").map(Number);
     const dur = eh * 60 + em - (sh * 60 + sm);
     const keys = buildLockKeysForSelection(court, b.date, b.startTime, dur);
-    await db.acquireSlotsLock(keys, `block:${b.id}`);
+    claimSlots(keys, `block:${b.id}`);
   }
 
   // Rolling 14-day schedule (realistic 60%+ peak and 30% off-peak utilization + one fully booked Padel evening on day +2 at 18:00-21:00)
@@ -1523,7 +1556,7 @@ async function runSeed(): Promise<void> {
         for (const st of ["18:00", "19:30"]) {
           const c = courtMap.get(pid)!;
           const keys = buildLockKeysForSelection(c, dStr, st, 90);
-          const locked = await db.acquireSlotsLock(keys, `booking:bkg_full_${seq}`);
+          const locked = claimSlots(keys, `booking:bkg_full_${seq}`);
           if (locked) {
             const bId = `bkg_full_${seq}`;
             const code = `SL-PDL-F${String(100 + seq).slice(-3)}`;
@@ -1553,9 +1586,11 @@ async function runSeed(): Promise<void> {
               createdAt: new Date(now - dayMs).toISOString(),
               updatedAt: new Date(now - dayMs).toISOString(),
             };
-            await db.set(`sportlab:booking:${b.id}`, b);
-            await db.set(`sportlab:booking:code:${b.bookingCode}`, b.id);
-            await db.zadd(`sportlab:bookings:${dStr}`, parseInt(st.replace(":", ""), 10), b.id);
+            ops.push(
+              { op: "set", key: `sportlab:booking:${b.id}`, value: b },
+              { op: "set", key: `sportlab:booking:code:${b.bookingCode}`, value: b.id },
+              { op: "zadd", key: `sportlab:bookings:${dStr}`, score: parseInt(st.replace(":", ""), 10), member: b.id }
+            );
             seq++;
           }
         }
@@ -1566,7 +1601,7 @@ async function runSeed(): Promise<void> {
     if (offset === 1) {
       const p1 = courtMap.get("padel_p1")!;
       const keys = buildLockKeysForSelection(p1, dStr, "19:00", 90);
-      if (await db.acquireSlotsLock(keys, "booking:bkg_p1_tom19")) {
+      if (claimSlots(keys, "booking:bkg_p1_tom19")) {
         const b: Booking = {
           id: "bkg_p1_tom19",
           bookingCode: "SL-PDL-9X1K",
@@ -1593,9 +1628,11 @@ async function runSeed(): Promise<void> {
           createdAt: new Date(now - dayMs).toISOString(),
           updatedAt: new Date(now - dayMs).toISOString(),
         };
-        await db.set(`sportlab:booking:${b.id}`, b);
-        await db.set(`sportlab:booking:code:${b.bookingCode}`, b.id);
-        await db.zadd(`sportlab:bookings:${dStr}`, 1900, b.id);
+        ops.push(
+          { op: "set", key: `sportlab:booking:${b.id}`, value: b },
+          { op: "set", key: `sportlab:booking:code:${b.bookingCode}`, value: b.id },
+          { op: "zadd", key: `sportlab:bookings:${dStr}`, score: 1900, member: b.id }
+        );
       }
     }
 
@@ -1622,7 +1659,7 @@ async function runSeed(): Promise<void> {
       const c = courtMap.get(tpl.courtId)!;
       const bId = `bkg_sched_${offset}_${ti}`;
       const keys = buildLockKeysForSelection(c, dStr, tpl.startTime, tpl.dur);
-      const ok = await db.acquireSlotsLock(keys, `booking:${bId}`);
+      const ok = claimSlots(keys, `booking:${bId}`);
       if (!ok) continue;
 
       const code = `SL-${c.sport.slice(0, 3).toUpperCase()}-${String(2000 + offset * 37 + ti * 13).slice(-4)}`;
@@ -1652,12 +1689,15 @@ async function runSeed(): Promise<void> {
         createdAt: new Date(now - dayMs).toISOString(),
         updatedAt: new Date(now - dayMs).toISOString(),
       };
-      await db.set(`sportlab:booking:${b.id}`, b);
-      await db.set(`sportlab:booking:code:${b.bookingCode}`, b.id);
-      await db.zadd(
-        `sportlab:bookings:${dStr}`,
-        parseInt(tpl.startTime.replace(":", ""), 10),
-        b.id
+      ops.push(
+        { op: "set", key: `sportlab:booking:${b.id}`, value: b },
+        { op: "set", key: `sportlab:booking:code:${b.bookingCode}`, value: b.id },
+        {
+          op: "zadd",
+          key: `sportlab:bookings:${dStr}`,
+          score: parseInt(tpl.startTime.replace(":", ""), 10),
+          member: b.id,
+        }
       );
 
       if (offset <= 1) {
@@ -1684,14 +1724,14 @@ async function runSeed(): Promise<void> {
           createdAt: offset === 0 ? new Date(now - 2 * 60 * 60 * 1000).toISOString() : new Date(now - dayMs).toISOString(),
         };
         allPaymentIds.push(pId);
-        await db.set(`sportlab:payment:${pId}`, pay);
+        ops.push({ op: "set", key: `sportlab:payment:${pId}`, value: pay });
       }
     }
   }
 
   // Save global payments index
   for (const pid of allPaymentIds) {
-    await db.lpush("sportlab:payments:all", pid);
+    ops.push({ op: "lpush", key: "sportlab:payments:all", value: pid });
   }
 
   // Seed 4 Upcoming Open Play sessions
@@ -1808,8 +1848,10 @@ async function runSeed(): Promise<void> {
       active: true,
     },
   ];
-  await db.set("sportlab:openplays", openPlays.map((o) => o.id));
-  await Promise.all(openPlays.map((o) => db.set(`sportlab:openplay:${o.id}`, o)));
+  ops.push(
+    { op: "set", key: "sportlab:openplays", value: openPlays.map((o) => o.id) },
+    ...openPlays.map((o): BatchOp => ({ op: "set", key: `sportlab:openplay:${o.id}`, value: o }))
+  );
 
   // Seed 2 Corporate Inquiries
   const inquiries: CorporateInquiry[] = [
@@ -1840,7 +1882,7 @@ async function runSeed(): Promise<void> {
       createdAt: new Date(now - 6 * 60 * 60 * 1000).toISOString(),
     },
   ];
-  await db.set("sportlab:inquiries", inquiries);
+  ops.push({ op: "set", key: "sportlab:inquiries", value: inquiries });
 
   // Seed initial activity feed
   const activities: ActivityEvent[] = [
@@ -1886,9 +1928,10 @@ async function runSeed(): Promise<void> {
     },
   ];
   for (const a of activities) {
-    await db.rpush("sportlab:activity", a);
+    ops.push({ op: "rpush", key: "sportlab:activity", value: a });
   }
 
+  await db.execBatch(ops);
   await db.set("sportlab:seeded", SEED_VERSION);
 }
 

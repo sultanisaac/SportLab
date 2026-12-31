@@ -60,6 +60,13 @@ function purgeIfExpired(key: string): void {
   }
 }
 
+export type BatchOp =
+  | { op: "set"; key: string; value: unknown; ex?: number }
+  | { op: "sadd"; key: string; members: string[] }
+  | { op: "zadd"; key: string; score: number; member: string }
+  | { op: "lpush"; key: string; value: unknown }
+  | { op: "rpush"; key: string; value: unknown };
+
 export const db = {
   async get<T = unknown>(key: string): Promise<T | null> {
     const client = getUpstash();
@@ -500,6 +507,92 @@ export const db = {
       store.kv.set(k, { value: bookingValue });
     }
     return true;
+  },
+
+  async execBatch(ops: BatchOp[], chunkSize = 150): Promise<void> {
+    if (ops.length === 0) return;
+    const client = getUpstash();
+    if (client) {
+      for (let i = 0; i < ops.length; i += chunkSize) {
+        const slice = ops.slice(i, i + chunkSize);
+        const p = client.pipeline();
+        for (const item of slice) {
+          switch (item.op) {
+            case "set":
+              if (item.ex) {
+                p.set(item.key, item.value, { ex: item.ex });
+              } else {
+                p.set(item.key, item.value);
+              }
+              break;
+            case "sadd":
+              if (item.members.length > 0) {
+                p.sadd(item.key, ...(item.members as [string, ...string[]]));
+              }
+              break;
+            case "zadd":
+              p.zadd(item.key, { score: item.score, member: item.member });
+              break;
+            case "lpush": {
+              const serialized =
+                typeof item.value === "string" ? item.value : JSON.stringify(item.value);
+              p.lpush(item.key, serialized);
+              break;
+            }
+            case "rpush": {
+              const serialized =
+                typeof item.value === "string" ? item.value : JSON.stringify(item.value);
+              p.rpush(item.key, serialized);
+              break;
+            }
+          }
+        }
+        await p.exec();
+      }
+      return;
+    }
+
+    // In-memory fallback
+    const store = getMemStore();
+    for (const item of ops) {
+      switch (item.op) {
+        case "set":
+          store.kv.set(item.key, {
+            value: structuredClone(item.value),
+            expiresAt: item.ex ? Date.now() + item.ex * 1000 : undefined,
+          });
+          break;
+        case "sadd": {
+          if (item.members.length === 0) break;
+          const set = store.sets.get(item.key) ?? new Set<string>();
+          for (const m of item.members) set.add(m);
+          store.sets.set(item.key, set);
+          break;
+        }
+        case "zadd": {
+          const z = store.zsets.get(item.key) ?? new Map<string, number>();
+          z.set(item.member, item.score);
+          store.zsets.set(item.key, z);
+          break;
+        }
+        case "lpush": {
+          const serialized =
+            typeof item.value === "string" ? item.value : JSON.stringify(item.value);
+          const list = store.lists.get(item.key) ?? [];
+          list.unshift(serialized);
+          store.lists.set(item.key, list);
+          break;
+        }
+        case "rpush": {
+          const serialized =
+            typeof item.value === "string" ? item.value : JSON.stringify(item.value);
+          const list = store.lists.get(item.key) ?? [];
+          list.push(serialized);
+          store.lists.set(item.key, list);
+          break;
+        }
+      }
+    }
   },
 
   async flushSportlabKeys(): Promise<void> {

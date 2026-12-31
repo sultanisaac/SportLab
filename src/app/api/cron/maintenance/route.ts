@@ -23,14 +23,20 @@ export async function GET(req: NextRequest) {
 
   // 1. Expire stale pending payments
   const paymentIds = await db.lrange<string>("sportlab:payments:all", 0, 199);
-  for (const pid of paymentIds) {
-    const pay = await db.get<PaymentRecord>(`sportlab:payment:${pid}`);
-    if (pay && pay.status === "PENDING" && pay.expiresAt && new Date(pay.expiresAt).getTime() <= now) {
+  const payments = paymentIds.length
+    ? (
+        await db.mget<PaymentRecord>(paymentIds.map((pid) => `sportlab:payment:${pid}`))
+      ).filter((pay): pay is PaymentRecord => Boolean(pay))
+    : [];
+  const expiredUpdates: Promise<unknown>[] = [];
+  for (const pay of payments) {
+    if (pay.status === "PENDING" && pay.expiresAt && new Date(pay.expiresAt).getTime() <= now) {
       pay.status = "EXPIRED";
-      await db.set(`sportlab:payment:${pay.id}`, pay);
+      expiredUpdates.push(db.set(`sportlab:payment:${pay.id}`, pay));
       expiredPayments++;
     }
   }
+  if (expiredUpdates.length > 0) await Promise.all(expiredUpdates);
 
   // 2. Mark ended bookings from today & yesterday as completed
   for (const offset of [-1, 0]) {
@@ -48,9 +54,13 @@ export async function GET(req: NextRequest) {
 
   // 3. Check upcoming membership renewals (within 3 days)
   const playerIds = await db.smembers("sportlab:players");
-  for (const pid of playerIds) {
-    const p = await db.get<Player>(`sportlab:player:${pid}`);
-    if (p && p.membershipTier !== "free" && p.membershipRenewsAt) {
+  const players = playerIds.length
+    ? (
+        await db.mget<Player>(playerIds.map((pid) => `sportlab:player:${pid}`))
+      ).filter((p): p is Player => Boolean(p))
+    : [];
+  for (const p of players) {
+    if (p.membershipTier !== "free" && p.membershipRenewsAt) {
       const daysLeft = Math.ceil(
         (new Date(p.membershipRenewsAt).getTime() - now) / (1000 * 60 * 60 * 24)
       );

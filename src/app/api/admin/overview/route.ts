@@ -37,14 +37,12 @@ export async function GET() {
       ).filter((p): p is PaymentRecord => Boolean(p))
     : [];
 
-  // Wallet liability across all players
-  let walletLiability = 0;
-  for (const p of players) {
-    if (p.role === "player") {
-      const ws = await getPlayerWalletSummary(p.id);
-      walletLiability += ws.balance;
-    }
-  }
+  // Wallet liability across all players (fetched in parallel)
+  const playerAccounts = players.filter((p) => p.role === "player");
+  const walletSummaries = await Promise.all(
+    playerAccounts.map((p) => getPlayerWalletSummary(p.id))
+  );
+  const walletLiability = walletSummaries.reduce((sum, ws) => sum + ws.balance, 0);
 
   const activeMembers = players.filter(
     (p) => p.role === "player" && p.membershipTier !== "free"
@@ -76,10 +74,15 @@ export async function GET() {
   let sevenDayBookedHalfHours = 0;
 
   const heatmap: { day: string; hours: Record<number, number> }[] = [];
+  const offsets = [-5, -4, -3, -2, -1, 0, 1];
+  const dayDates = offsets.map((offset) => getJakartaDateStr(offset));
+  const sevenDaysBookings = await Promise.all(
+    dayDates.map((dStr) => getBookingsForDate(dStr))
+  );
 
-  for (let offset = -5; offset <= 1; offset++) {
-    const dStr = getJakartaDateStr(offset);
-    const dayBookings = await getBookingsForDate(dStr);
+  for (let i = 0; i < dayDates.length; i++) {
+    const dStr = dayDates[i];
+    const dayBookings = sevenDaysBookings[i];
     const hourCounts: Record<number, number> = {};
 
     for (const b of dayBookings) {
